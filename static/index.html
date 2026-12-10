@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="本地课表：扫码抓取选课、周课表、ICS 日历和 16:9 图片导出">
+<meta name="color-scheme" content="light">
+<meta name="robots" content="noindex, nofollow">
+<title>课表</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css?v=3">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">课</div>
+    <div>
+      <h1>课表</h1>
+      <button class="semester" id="semesterInfo" title="点击设置学期与开学日期">加载中…</button>
+    </div>
+  </div>
+  <div class="actions">
+    <button class="btn" id="btnImport">导入选课</button>
+    <button class="btn" id="btnAdd">添加课程</button>
+    <button class="btn" id="btnBackup" title="导出或导入本地备份">备份</button>
+    <button class="btn" id="btnSettings" title="日历提醒与导出设置">设置</button>
+    <button class="btn" id="btnImage" title="导出 16:9 课表图片">导出图片</button>
+    <button class="btn primary" id="btnExport">导出 ICS</button>
+  </div>
+</header>
+
+<main>
+  <div class="legend">
+    <span class="legend-item"><i class="dot confirmed"></i>已选中</span>
+    <span class="legend-item"><i class="dot pending"></i>待选 / 待抽签</span>
+    <span class="legend-item"><i class="dot missed"></i>未选中</span>
+    <span class="legend-item"><i class="dot dropped"></i>已退课（不显示）</span>
+    <span class="legend-item drag-hint">空白格按住拖拽 = 快速加课</span>
+    <span class="spacer"></span>
+    <span class="muted">导出 ICS 时「待选」标记 <code>STATUS:TENTATIVE</code>；未选中、已退课不导出</span>
+  </div>
+
+  <div class="notice" id="unscheduledHint" hidden></div>
+  <div class="notice warn" id="moduleHint" hidden></div>
+
+  <div class="grid-wrap">
+    <div class="grid" id="grid"></div>
+  </div>
+
+  <section class="list-section">
+    <div class="list-head">
+      <h2>课程列表</h2>
+      <span class="muted" id="courseCount"></span>
+    </div>
+    <div class="table-wrap">
+      <table class="course-table">
+        <thead>
+          <tr><th>课程</th><th>教师</th><th>时间</th><th>地点</th><th>学分</th><th>状态</th><th></th></tr>
+        </thead>
+        <tbody id="courseBody"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<!-- 添加 / 编辑课程 -->
+<div class="modal" id="modalCourse" hidden>
+  <div class="modal-card">
+    <div class="modal-head">
+      <h3 id="courseModalTitle">添加课程</h3>
+      <button class="icon-btn" data-close>×</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-grid">
+        <label class="span2">课程名称 <input id="f_name" placeholder="如：离散数学"></label>
+        <label>课程编号 <input id="f_code" placeholder="如：04000022"></label>
+        <label>任课教师 <input id="f_teacher" placeholder="如：赵秀明"></label>
+        <label>上课地点 <input id="f_location" placeholder="如：友兰南B座109"></label>
+        <label>学分 <input id="f_credit" placeholder="如：3"></label>
+        <label>课程性质 <input id="f_type" placeholder="如：专业基础平台课"></label>
+        <label>状态
+          <select id="f_status">
+            <option value="pending">待选 / 待抽签</option>
+            <option value="confirmed">已选中</option>
+            <option value="missed">未选中</option>
+            <option value="dropped">已退课</option>
+          </select>
+        </label>
+        <label class="span2">周次 <input id="f_weeksText" placeholder="如：1-18周（可留空）"></label>
+      </div>
+
+      <div class="slots-head">
+        <span>上课时间段</span>
+        <button class="btn small" id="btnAddSlot">+ 添加时间段</button>
+      </div>
+      <div id="slots" class="slots"></div>
+      <p class="hint">每行一个时间段：星期 + 起始节 + 结束节。周次按上面的「周次」解析，支持 1-18、1-18周、单/双周。</p>
+      <label class="span2 note-field">备注 <textarea id="f_note" rows="2" placeholder="选填"></textarea></label>
+    </div>
+    <div class="modal-foot">
+      <button class="btn danger" id="btnDeleteCourse" hidden>删除</button>
+      <span class="spacer"></span>
+      <button class="btn" data-close>取消</button>
+      <button class="btn primary" id="btnSaveCourse">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 导入 -->
+<div class="modal" id="modalImport" hidden>
+  <div class="modal-card wide">
+    <div class="modal-head">
+      <h3>导入课表</h3>
+      <button class="icon-btn" data-close>×</button>
+    </div>
+    <div class="modal-body">
+      <div class="tabs">
+        <button class="tab active" data-tab="qr">扫码登录</button>
+        <button class="tab" data-tab="paste">粘贴表格 / 源码</button>
+        <button class="tab" data-tab="cookie">Cookie</button>
+        <button class="tab" data-tab="backup">备份 / 恢复</button>
+      </div>
+
+      <div class="tab-panel" data-panel="qr">
+        <p class="hint">
+          用手机 <b id="loginAppName">喜鹊儿 App</b> 扫描二维码，在手机上确认登录。登录成功后可直接抓取你的选课。
+          二维码只在本次页面打开期间有效，服务重启后需重新扫码。
+        </p>
+        <p class="hint" id="qrUnavailable" hidden>
+          当前学校档案不是青果教务，扫码登录和自动抓取不可用。请用「粘贴表格 / 源码」导入，
+          或「添加课程」手动录入；也可以在设置里把教务系统改成青果。
+        </p>
+        <div id="loginState" class="login-state" hidden>
+          <span class="dot confirmed"></span>
+          已登录：<b id="loginUser"></b>
+          <button class="link-btn" id="btnLogout">退出登录</button>
+        </div>
+        <div class="row-start" id="qrStart">
+          <button class="btn primary" id="btnGenQr">生成登录二维码</button>
+        </div>
+        <div id="qrWrap" class="qr-wrap" hidden>
+          <div id="qrImg" class="qr-img"></div>
+          <p id="qrState" class="qr-state">等待扫码…</p>
+        </div>
+        <div class="row-end" id="qrFetchRow" hidden>
+          <button class="btn primary" id="btnFetchMine">抓取我的选课</button>
+        </div>
+      </div>
+
+      <div class="tab-panel" data-panel="paste" hidden>
+        <p class="hint">
+          在选课结果页面全选表格复制，直接粘贴到下面（制表符分隔）；或按 Ctrl+U 复制网页源码。
+          导入的课程默认标记为「待选」，确认选中后再改状态。
+        </p>
+        <textarea id="importText" rows="8" placeholder="课程名称&#9;教师&#9;上课时间&#9;上课地点&#10;离散数学&#9;赵秀明&#9;1-18周 一(3-4节)&#9;友兰南B座109"></textarea>
+        <div class="row-end">
+          <button class="btn" id="btnParse">解析预览</button>
+        </div>
+      </div>
+
+      <div class="tab-panel" data-panel="cookie" hidden>
+        <p class="hint">
+          不用扫码时的备用方式：校园网 / VPN 登录 <code id="loginPlatformHint">教务平台</code> 后，按 F12 →
+          Application（应用）→ Cookies，把 <code>JSESSIONID</code> 和 <code>route</code> 拼成
+          <code>JSESSIONID=...; route=...</code> 粘到下面。
+        </p>
+        <label class="block">Cookie <input id="importCookie" placeholder="JSESSIONID=xxxx; route=yyyy"></label>
+        <label class="block">自定义页面地址（可选） <input id="importUrl" placeholder="留空则自动尝试常见选课结果页"></label>
+        <div class="row-end">
+          <button class="btn" id="btnFetch">抓取预览</button>
+        </div>
+      </div>
+
+      <div class="tab-panel" data-panel="backup" hidden>
+        <p class="hint">
+          把整份课表（学期设置、课程、周次、状态、备注）导出成 JSON 备份；
+          换设备、重装或误删后可以导入恢复，不依赖教务登录。
+          合并只添加课程、不改当前学期；替换会连学期设置一起恢复。
+        </p>
+        <div class="row-start">
+          <button class="btn" id="btnBackupDownload">下载备份</button>
+        </div>
+        <hr class="sep">
+        <p class="hint">
+          选择之前导出的 <code>kebiao-backup-*.json</code>：
+        </p>
+        <label class="block">备份文件 <input type="file" id="backupFile" accept=".json,application/json"></label>
+        <label class="block">导入方式
+          <select id="backupMode">
+            <option value="merge">合并（保留现有课程，自动去重）</option>
+            <option value="replace">替换（清空后完全恢复备份）</option>
+          </select>
+        </label>
+        <div class="row-end">
+          <button class="btn primary" id="btnRestore" disabled>导入备份</button>
+        </div>
+        <p class="hint" id="backupState"></p>
+      </div>
+
+      <div id="preview" class="preview" hidden>
+        <div class="preview-head">
+          <span id="previewCount"></span>
+          <span class="spacer"></span>
+          <button class="btn small" id="btnSelectAll">全选 / 反选</button>
+        </div>
+        <div id="previewTermHint" class="preview-hint" hidden></div>
+        <div id="previewMissingHint" class="preview-hint" hidden></div>
+        <div id="previewList" class="preview-list"></div>
+        <div class="row-end">
+          <button class="btn primary" id="btnImportSelected">导入选中课程</button>
+        </div>
+      </div>
+      <p class="error" id="importError" hidden></p>
+    </div>
+  </div>
+</div>
+
+<!-- 学期设置 -->
+<div class="modal" id="modalSemester" hidden>
+  <div class="modal-card">
+    <div class="modal-head">
+      <h3>学期设置</h3>
+      <button class="icon-btn" data-close>×</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-grid">
+        <label class="span2">学期名称 <input id="s_name"></label>
+        <label>第 1 周周一 <input id="s_start" type="date"></label>
+        <label>总周数 <input id="s_weeks" type="number" min="1" max="30"></label>
+      </div>
+      <p class="hint" id="s_note"></p>
+    </div>
+    <div class="modal-foot">
+      <span class="spacer"></span>
+      <button class="btn" data-close>取消</button>
+      <button class="btn primary" id="btnSaveSemester">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 设置 -->
+<div class="modal" id="modalSettings" hidden>
+  <div class="modal-card wide">
+    <div class="modal-head">
+      <h3>设置</h3>
+      <button class="icon-btn" data-close>×</button>
+    </div>
+    <div class="modal-body">
+      <div class="settings-block">
+        <h4>学校与作息</h4>
+        <div class="form-grid">
+          <label class="span2">学校预设
+            <select id="set_schoolPreset"></select>
+          </label>
+          <label>学校名称 <input id="set_schoolName" maxlength="60" placeholder="如：某某大学"></label>
+          <label>校区 <input id="set_campus" maxlength="60" placeholder="如：主校区"></label>
+          <label class="span2">教务平台地址
+            <input id="set_platform" maxlength="200" placeholder="如：https://xk.example.edu.cn">
+          </label>
+          <label>教务系统
+            <select id="set_system">
+              <option value="qingguo">青果（支持自动抓取）</option>
+              <option value="generic">其他系统（仅粘贴导入/手工添加）</option>
+            </select>
+          </label>
+          <label>扫码登录 App <input id="set_loginApp" maxlength="30" placeholder="喜鹊儿"></label>
+        </div>
+        <details class="period-details" id="periodDetails">
+          <summary>上课节次时间（<span id="set_periodCount">13</span> 节）</summary>
+          <p class="hint">
+            每行一节：<code>节次 开始时间 结束时间 单元名</code>，例如
+            <code>1 08:30 09:15 第一单元</code>。单元名可以留空，只影响粗分隔线。
+            节次必须从 1 开始连续。
+          </p>
+          <textarea id="set_periods" rows="13" spellcheck="false"></textarea>
+        </details>
+        <p class="hint" id="schoolHint"></p>
+      </div>
+      <hr class="sep">
+      <h4>日历提醒</h4>
+      <div class="form-grid">
+        <label class="span2">日历名称
+          <input id="set_calendarName" placeholder="留空用「学期名 课表」">
+        </label>
+        <label>提前提醒
+          <input id="set_reminderMinutes" type="number" min="0" max="1440" step="1" placeholder="10">
+        </label>
+        <label>提醒文字
+          <input id="set_reminderText" maxlength="60" placeholder="该上课了">
+        </label>
+      </div>
+      <p class="hint">
+        提前提醒单位是分钟，导出 ICS 后手机/电脑日历会在每节课前弹提醒；<b>填 0 表示不提醒</b>。
+        提醒文字会显示成「提醒文字：课程名」。
+      </p>
+      <label class="check-row">
+        <input type="checkbox" id="set_onlyConfirmed">
+        导出 ICS 时只包含「已选中」课程（待选/待抽签不导出）
+      </label>
+      <p class="hint">日历设置只影响导出的 ICS。学校作息会同时影响周课表、图片和 ICS。</p>
+    </div>
+    <div class="modal-foot">
+      <span class="spacer"></span>
+      <button class="btn" data-close>取消</button>
+      <button class="btn primary" id="btnSaveSettings">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 首次打开：强制阅读须知 -->
+<div class="modal notice-modal" id="modalNotice" hidden>
+  <div class="modal-card notice-card" role="dialog" aria-modal="true" aria-labelledby="noticeTitle">
+    <div class="modal-head">
+      <h3 id="noticeTitle">使用前须知</h3>
+      <span class="notice-badge">AI 生成</span>
+    </div>
+    <div class="notice-body" id="noticeBody" tabindex="0">
+      <p class="notice-lead">
+        <b>本项目（课表 / kebiao）的代码、页面、文档、测试和示例图片全部由 AI 编写或生成。</b>
+        在继续使用之前，请完整阅读下面的说明。继续使用即表示你已理解并同意这些内容。
+      </p>
+
+      <h4>1. AI 生成声明</h4>
+      <p>
+        本项目的源代码、前端页面、后端接口、文档、测试用例、示例预览图和部分数据整理工作
+        均由 AI 完成。AI 生成内容可能存在错误、遗漏、过时或不准确的描述，也可能包含未经
+        充分验证的实现。项目维护者不对内容的完整性、准确性或适用性作出保证，请在使用前
+        自行审查代码和输出结果。
+      </p>
+
+      <h4>2. 非官方工具</h4>
+      <p>
+        本项目是非官方、个人使用的辅助工具，与任何学校、教务处、教务平台、扫码登录 App
+        及其开发方均无隶属、合作或授权关系，也不代表其立场。页面中的学校名称、作息时间和
+        平台地址仅用于本地配置和展示。
+      </p>
+
+      <h4>3. 数据与隐私</h4>
+      <p>
+        课表、学校档案、设置和登录态默认只保存在本机 <code>data/</code> 目录；扫码登录只用于
+        读取你本人的选课结果，不会主动上传到第三方服务器。但请自行确认运行环境可信：
+        不要把 <code>data/</code>、登录 cookie 或包含个人信息的备份文件发给他人；把服务开放到
+        局域网或公网时，务必设置访问密码并注意网络安全。
+      </p>
+
+      <h4>4. 使用风险</h4>
+      <p>
+        教务抓取、表格解析、课程状态判断、ICS 日历和图片导出都可能出错。课程是否选中、
+        上课时间、教室、考试和成绩安排，一律以学校教务系统的正式结果为准。因使用本工具
+        导致的选课失误、错过课程、数据丢失或其他损失，由使用者自行承担；请务必在教务系统
+        中复核关键信息，并自行保留备份。
+      </p>
+
+      <h4>5. 合规使用</h4>
+      <p>
+        请仅将本工具用于整理你本人的课表。不要使用它高频请求教务系统、绕过访问限制、
+        尝试登录他人账号、批量抓取他人数据或进行任何违反学校规定和法律法规的活动。
+        因不当使用产生的后果由使用者自行负责。
+      </p>
+
+      <h4>6. 许可与无担保</h4>
+      <p>
+        本项目代码使用 MIT 许可证，按“现状”提供，不附带任何明示或暗示的担保。
+        你可以自行修改和分发代码，但请保留许可证声明，并自行承担修改后的风险。
+      </p>
+
+      <p class="notice-end">— 已阅读到底部 —</p>
+    </div>
+    <div class="modal-foot notice-foot">
+      <p class="notice-progress" id="noticeProgress" aria-live="polite">请滚动阅读到底部</p>
+      <button class="btn primary" id="btnNoticeAccept" disabled>我已阅读并继续</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="/timetable-image.js?v=5"></script>
+<script src="/app.js?v=8"></script>
+</body>
+</html>

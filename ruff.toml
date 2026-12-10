@@ -1,0 +1,12 @@
+# 本地课表的代码检查配置（仅检查 server.py 等自己的代码）
+# 用法：.venv/bin/ruff check .
+target-version = "py38"
+line-length = 100
+
+exclude = [".venv", "vendor", "data"]
+
+[lint]
+select = ["E4", "E7", "E9", "F", "B", "RUF"]
+# RUF001/002/003：中文全角标点会被当作“易混淆字符”，对中文界面没有意义
+# RUF100：本项目会保留部分 noqa（例如 BLE001 未启用时）
+ignore = ["RUF001", "RUF002", "RUF003", "RUF100"]

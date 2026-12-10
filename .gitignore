@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# 本地工具
+.venv/
+venv/
+.ruff_cache/
+.idea/
+.vscode/
+.DS_Store
+
+# 个人数据：课表、登录 cookie、抓取调试快照
+data/*
+!data/.gitkeep
+*.broken-*
+
+# 导出产物
+kebiao-backup-*.json
+timetable-*.ics
