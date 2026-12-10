@@ -35,8 +35,10 @@ DATA_FILE = os.path.join(DATA_DIR, "courses.json")
 # 可选访问密码（Basic Auth）；不设置时不做校验
 ACCESS_PASSWORD = os.environ.get("KEBIAO_PASSWORD", "")
 
-# 二维码库随项目内置（vendor/segno，BSD 许可），避免额外安装
-sys.path.insert(0, os.path.join(BASE_DIR, "vendor"))
+# 二维码库以 git submodule 放在 vendor/segno（上游 heuer/segno，BSD 许可）。
+# 子模块目录是上游仓库根，真正的包在 vendor/segno/segno；没装子模块时
+# 退回 site-packages 里 pip 安装的 segno。
+sys.path.insert(0, os.path.join(BASE_DIR, "vendor", "segno"))
 try:
     import segno
 except Exception:  # noqa: BLE001
@@ -532,7 +534,10 @@ def clear_login():
 
 def qr_new():
     if segno is None:
-        raise ValueError("二维码库缺失：vendor/segno 不存在")
+        raise ValueError(
+            "二维码库缺失：请用 git clone --recurse-submodules 克隆，"
+            "或运行 git submodule update --init；也可以 pip install segno"
+        )
     token = "smdljwxt" + "".join(random.choice(QR_CHARS) for _ in range(16))
     now = time.time()
     # 清理过期票据

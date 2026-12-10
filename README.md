@@ -27,13 +27,24 @@
 
 ## 快速开始
 
-只需要 Python 3.8+，不安装任何第三方依赖（二维码库已经放在 `vendor/`）：
+只需要 Python 3.8+，不安装任何第三方依赖。二维码库以 **git submodule** 放在
+`vendor/segno`（上游 [`heuer/segno`](https://github.com/heuer/segno)，BSD 许可）：
 
 ```bash
+git clone --recurse-submodules <仓库地址> kebiao
 cd kebiao
 python3 server.py          # 默认 http://127.0.0.1:8765
 python3 server.py 9000     # 指定端口
 ```
+
+已经克隆过、但 `vendor/segno` 是空的，补一句：
+
+```bash
+git submodule update --init
+```
+
+直接下载 GitHub 的 ZIP 不会包含 submodule 内容，扫码登录的二维码会生成失败；
+这时可以 `pip install segno`，程序会自动退回使用已安装的版本。
 
 浏览器打开 `http://127.0.0.1:8765`。首次运行会自动创建 `data/courses.json`。
 
@@ -391,13 +402,14 @@ kebiao/
 ├── tests/
 │   └── test_core.py        解析/合并/ICS 的单元测试
 ├── vendor/
-│   ├── segno/              二维码生成库（随项目内置，BSD）
-│   └── segno-LICENSE.txt   BSD 许可
+│   ├── segno/              二维码生成库（git submodule，上游 1.6.6，BSD）
+│   └── segno-LICENSE.txt   BSD 许可说明
 ├── data/                   运行时数据（个人数据，已 gitignore）
 │   └── .gitkeep            保留空目录
 ├── preview.png             界面预览
 ├── preview-export.png      导出图片示例（16:9）
 ├── .gitignore              忽略个人数据和缓存
+├── .gitmodules             二维码库的 submodule 地址
 ├── ruff.toml               代码检查配置
 ├── LICENSE                 MIT
 └── README.md
@@ -405,5 +417,6 @@ kebiao/
 
 ## 许可
 
-本项目代码使用 [MIT License](LICENSE)。`vendor/segno` 使用其自带的 BSD 许可，
-见 `vendor/segno-LICENSE.txt`。
+本项目代码使用 [MIT License](LICENSE)。`vendor/segno` 是上游
+[`heuer/segno`](https://github.com/heuer/segno) 的 git submodule，使用其自带的 BSD
+许可，说明见 `vendor/segno-LICENSE.txt`。

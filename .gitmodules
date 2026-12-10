@@ -1,0 +1,3 @@
+[submodule "vendor/segno"]
+	path = vendor/segno
+	url = https://github.com/heuer/segno
